@@ -1,4 +1,40 @@
 function ingestGmail() {
+  return ingestGmailWithQuery_(hourlyQuery_());
+}
+
+function backfillMonth() {
+  return ingestGmailWithQuery_(monthQuery_());
+}
+
+function setupTrigger() {
+  var triggers = ScriptApp.getProjectTriggers();
+  var i;
+  for (i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === 'ingestGmail') {
+      ScriptApp.deleteTrigger(triggers[i]);
+    }
+  }
+  ScriptApp.newTrigger('ingestGmail').timeBased().everyHours(1).create();
+  var result = backfillMonth();
+  var ss = SpreadsheetApp.openById(result.spreadsheetId);
+  Logger.log(
+    'Mes cargado desde Gmail: ' +
+      result.nuevas +
+      ' movimientos nuevos. Sheet: ' +
+      ss.getUrl()
+  );
+  Logger.log(
+    'Este Sheet es para CONCILIAR con el chat mensual de la gema, no para volver a anotar lo del 1-17. Revisa 18 y 19 ago que te faltan en el chat.'
+  );
+}
+
+function createSpreadsheet() {
+  var ss = SpendSheet.getSpreadsheet();
+  Logger.log(ss.getUrl());
+  return ss.getUrl();
+}
+
+function ingestGmailWithQuery_(query) {
   var ss = SpendSheet.getSpreadsheet();
   var existing = SpendSheet.loadTransactions(ss);
   var knownIds = SpendSheet.knownGmailIds(existing);
@@ -7,8 +43,7 @@ function ingestGmail() {
   var apiKey = PropertiesService.getScriptProperties().getProperty(SpendConfig.PROP_GEMINI_KEY);
   var label = getOrCreateLabel_(SpendConfig.LABEL_PROCESSED);
 
-  var query = SpendConfig.GMAIL_QUERY + ' -label:' + label.getName().replace(/ /g, '-');
-  var threads = GmailApp.search(query, 0, 50);
+  var threads = searchAllThreads_(query);
   var fresh = [];
   var t;
   var m;
@@ -78,23 +113,52 @@ function ingestGmail() {
   return { nuevas: fresh.length, spreadsheetId: ss.getId() };
 }
 
-function setupTrigger() {
-  var triggers = ScriptApp.getProjectTriggers();
-  var i;
-  for (i = 0; i < triggers.length; i++) {
-    if (triggers[i].getHandlerFunction() === 'ingestGmail') {
-      ScriptApp.deleteTrigger(triggers[i]);
-    }
-  }
-  ScriptApp.newTrigger('ingestGmail').timeBased().everyHours(1).create();
-  var ss = SpendSheet.getSpreadsheet();
-  Logger.log('Trigger horario creado. Sheet: ' + ss.getUrl());
+function hourlyQuery_() {
+  return (
+    'newer_than:' +
+    SpendConfig.LOOKBACK_DAYS +
+    'd ' +
+    SpendConfig.GMAIL_BANK_QUERY +
+    ' -label:' +
+    SpendConfig.LABEL_PROCESSED.replace(/ /g, '-')
+  );
 }
 
-function createSpreadsheet() {
-  var ss = SpendSheet.getSpreadsheet();
-  Logger.log(ss.getUrl());
-  return ss.getUrl();
+function monthQuery_() {
+  var now = new Date();
+  var y = now.getFullYear();
+  var m = now.getMonth() + 1;
+  var mm = m < 10 ? '0' + m : String(m);
+  var nextY = m === 12 ? y + 1 : y;
+  var nextM = m === 12 ? 1 : m + 1;
+  var nextMm = nextM < 10 ? '0' + nextM : String(nextM);
+  return (
+    'after:' +
+    y +
+    '/' +
+    mm +
+    '/01 before:' +
+    nextY +
+    '/' +
+    nextMm +
+    '/01 ' +
+    SpendConfig.GMAIL_BANK_QUERY
+  );
+}
+
+function searchAllThreads_(query) {
+  var all = [];
+  var start = 0;
+  var page = 100;
+  while (true) {
+    var batch = GmailApp.search(query, start, page);
+    if (!batch.length) break;
+    all = all.concat(batch);
+    if (batch.length < page) break;
+    start += page;
+    if (start > 500) break;
+  }
+  return all;
 }
 
 function isCandidate_(from, subject, body) {

@@ -2,6 +2,14 @@ var SpendConfig = {
   LABEL_PROCESSED: 'SpendControl/Procesado',
   LOOKBACK_DAYS: 2,
   TIMEZONE: 'America/Costa_Rica',
+  GMAIL_BANK_QUERY:
+    '(' +
+    'from:baccredomatic.cr OR from:baccredomatic.com OR ' +
+    'from:davibank.cr OR from:holawink.com OR from:bpdc.fi.cr OR ' +
+    'subject:"Banco Popular Informa" OR subject:"Notificacion de Transaccion BPDC" OR ' +
+    'subject:"Notificación de transacción" OR subject:"Notificación de Transferencia" OR ' +
+    'subject:"DAVIbank" OR subject:"SINPE" OR subject:"RV:"' +
+    ')',
   SHEET_TX: 'Transacciones',
   SHEET_ACCOUNTS: 'Cuentas',
   SHEET_BALANCES: 'Saldos',
@@ -10,15 +18,6 @@ var SpendConfig = {
   SHEET_GEM: 'ParaLaGema',
   PROP_SPREADSHEET_ID: 'SPREADSHEET_ID',
   PROP_GEMINI_KEY: 'GEMINI_API_KEY',
-
-  GMAIL_QUERY:
-    'newer_than:2d (' +
-    'from:baccredomatic.cr OR from:baccredomatic.com OR ' +
-    'from:davibank.cr OR from:holawink.com OR from:bpdc.fi.cr OR ' +
-    'subject:"Banco Popular Informa" OR subject:"Notificacion de Transaccion BPDC" OR ' +
-    'subject:"Notificación de transacción" OR subject:"Notificación de Transferencia" OR ' +
-    'subject:"DAVIbank" OR subject:"SINPE"' +
-    ')',
 
   TX_HEADERS: [
     'fecha',
@@ -79,12 +78,13 @@ var SpendConfig = {
   ],
 
   GEM_NOTES: [
-    ['Como leer esta hoja'],
-    ['Transacciones: cada fila es un movimiento bancario parseado desde Gmail.'],
-    ['usar_en_saldo=SI: cuéntala para saldos. NO: es un duplicado del mismo código (otro correo del banco).'],
-    ['es_interno=TRUE y tipo=transferencia_interna: el dinero salió de banco_origen/cuenta_origen y llegó a banco_destino/cuenta_destino. impacto_patrimonio=0.'],
-    ['impacto_patrimonio=1: entra o sale de tu patrimonio (gasto, ingreso, SINPE a terceros).'],
-    ['Saldos: resumen ya calculado. Completa saldo_inicial en Cuentas para que coincida con la realidad.'],
-    ['Categorias: agrega palabra_clave → categoria para enseñar reglas nuevas.']
+    ['Como usar esto con la gema'],
+    ['La gema trabaja un chat por mes. Esta hoja NO sustituye lo que ya anotaste a mano: sirve para conciliar.'],
+    ['El primer setup carga TODO el mes calendario desde Gmail (agosto 2026 completo, no solo 2 dias).'],
+    ['Lo que ya llevas en el chat (hasta el 17 ago) es la base. El script es el espejo: compara, no vuelvas a sumar esas filas como gastos nuevos.'],
+    ['18 y 19 ago (ayer y hoy al momento del setup) deberian aparecer aqui si el banco mando alerta a Gmail. Esos si faltan en el chat.'],
+    ['usar_en_saldo=SI: cuentala para saldos. NO: duplicado del mismo codigo (otro correo del banco).'],
+    ['es_interno=TRUE: el dinero salio de banco_origen y llego a banco_destino. impacto_patrimonio=0. No es gasto.'],
+    ['Saldos: completa saldo_inicial en Cuentas. Categorias: agrega palabra_clave para reglas nuevas.']
   ]
 };
