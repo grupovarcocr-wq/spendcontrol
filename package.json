@@ -1,0 +1,17 @@
+{
+  "name": "spendcontrol",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Control de gastos: Gmail → Google Sheet vía Apps Script",
+  "scripts": {
+    "test": "node test/parse-eml.test.js",
+    "push": "clasp push",
+    "open": "clasp open"
+  },
+  "devDependencies": {
+    "@google/clasp": "^2.4.2"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

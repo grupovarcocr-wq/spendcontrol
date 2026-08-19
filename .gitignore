@@ -1,0 +1,9 @@
+node_modules/
+.clasprc.json
+.claspignore
+Mail examples/
+_extract_emails.php
+_extracted.txt
+*.log
+.DS_Store
+Thumbs.db
