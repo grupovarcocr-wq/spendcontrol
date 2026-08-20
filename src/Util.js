@@ -162,6 +162,19 @@ var SpendUtil = {
     return '';
   },
 
+  toIsoFecha: function (value) {
+    if (!value && value !== 0) return '';
+    if (value instanceof Date) {
+      return Utilities.formatDate(value, SpendConfig.TIMEZONE, 'yyyy-MM-dd HH:mm:ss');
+    }
+    return String(value);
+  },
+
+  fechaDay: function (value) {
+    var iso = this.toIsoFecha(value);
+    return iso ? iso.slice(0, 10) : '';
+  },
+
   findRef: function (text) {
     var s = String(text || '');
     var m =

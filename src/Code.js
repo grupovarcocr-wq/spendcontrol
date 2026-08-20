@@ -15,6 +15,13 @@ function setupTrigger() {
     }
   }
   ScriptApp.newTrigger('ingestGmail').timeBased().everyHours(1).create();
+  var reviewTriggers = ScriptApp.getProjectTriggers();
+  for (i = 0; i < reviewTriggers.length; i++) {
+    if (reviewTriggers[i].getHandlerFunction() === 'enviarConsultaRevision') {
+      ScriptApp.deleteTrigger(reviewTriggers[i]);
+    }
+  }
+  ScriptApp.newTrigger('enviarConsultaRevision').timeBased().atHour(19).everyDays(1).create();
   var result = backfillMonth();
   var ss = SpreadsheetApp.openById(result.spreadsheetId);
   Logger.log(
@@ -79,7 +86,7 @@ function ingestGmailWithQuery_(query) {
           motivo: 'parser_no_match',
           extracto: SpendHtml.htmlToText(body).slice(0, 400)
         });
-        msg.getThread().addLabel(label);
+        msg.getThread().addLabel(getOrCreateLabel_('SpendControl/Revisar'));
         continue;
       }
       knownIds[id] = true;
@@ -90,6 +97,8 @@ function ingestGmailWithQuery_(query) {
 
   if (!fresh.length) {
     SpendSheet.recalculateBalances(ss);
+    SpendReview.refresh(ss);
+    SpendReview.emailIfPending(ss);
     return { nuevas: 0, spreadsheetId: ss.getId() };
   }
 
@@ -110,6 +119,8 @@ function ingestGmailWithQuery_(query) {
 
   SpendSheet.rewriteTransactions(ss, combined);
   SpendSheet.recalculateBalances(ss);
+  SpendReview.refresh(ss);
+  SpendReview.emailIfPending(ss);
   return { nuevas: fresh.length, spreadsheetId: ss.getId() };
 }
 
@@ -178,4 +189,130 @@ function getOrCreateLabel_(name) {
   var label = GmailApp.getUserLabelByName(name);
   if (label) return label;
   return GmailApp.createLabel(name);
+}
+
+function enviarConsultaRevision() {
+  var ss = SpendSheet.getSpreadsheet();
+  var n = SpendReview.refresh(ss);
+  SpendReview.emailIfPending(ss);
+  Logger.log('Pendientes en Revisar: ' + n);
+  return n;
+}
+
+function rebuildRevisar() {
+  return enviarConsultaRevision();
+}
+
+function categorizarPendientes() {
+  var ss = SpendSheet.getSpreadsheet();
+  var apiKey = PropertiesService.getScriptProperties().getProperty(SpendConfig.PROP_GEMINI_KEY);
+  if (!apiKey) {
+    Logger.log('Pon GEMINI_API_KEY en Script Properties para categorizar con Gemini.');
+    return 0;
+  }
+  var txns = SpendSheet.loadTransactions(ss).map(SpendSheet.rowToTxn_);
+  var n = 0;
+  var i;
+  for (i = 0; i < txns.length; i++) {
+    if (String(txns[i].categoria) !== 'sin_categorizar') continue;
+    if (String(txns[i].usar_en_saldo).toUpperCase() === 'NO') continue;
+    var cat = SpendCategorizer.askGemini(txns[i], apiKey);
+    if (!cat) continue;
+    txns[i].categoria = cat;
+    n += 1;
+    if (txns[i].descripcion) {
+      SpendSheet.learnCategory(ss, String(txns[i].descripcion).split(/\s+/)[0], cat);
+    }
+  }
+  if (n) {
+    SpendSheet.rewriteTransactions(ss, txns);
+  }
+  Logger.log('Categorizados con Gemini: ' + n);
+  return n;
+}
+
+function aplicarRevisiones() {
+  var ss = SpendSheet.getSpreadsheet();
+  var sh = ss.getSheetByName(SpendConfig.SHEET_REVIEW);
+  var values = sh.getDataRange().getValues();
+  if (values.length < 2) return 0;
+  var headers = values[0];
+  var idx = {};
+  var h;
+  for (h = 0; h < headers.length; h++) idx[String(headers[h])] = h;
+  var txns = SpendSheet.loadTransactions(ss).map(SpendSheet.rowToTxn_);
+  var known = SpendSheet.knownGmailIds(txns);
+  var accounts = SpendSheet.loadAccounts(ss);
+  var changed = false;
+  var applied = 0;
+  var r;
+  for (r = 1; r < values.length; r++) {
+    if (String(values[r][idx.estado] || '').toUpperCase() !== 'PENDIENTE') continue;
+    var decision = String(values[r][idx.tu_decision] || '')
+      .toUpperCase()
+      .replace(/\s+/g, '_');
+    if (!decision) continue;
+    var tipo = String(values[r][idx.tipo_alerta] || '');
+    var gid = String(values[r][idx.gmail_id] || '');
+    var cat = SpendUtil.lower(values[r][idx.tu_categoria] || '').replace(/[^a-z_]/g, '');
+    var i;
+
+    if (decision === 'INCLUIR' || decision === 'SI' || decision === 'INCLUIR_SI') {
+      if (tipo === 'sin_parsear_sospechoso' && gid && !known[gid]) {
+        try {
+          var msg = GmailApp.getMessageById(gid);
+          var txn = SpendParsers.parseEmail({
+            from: msg.getFrom(),
+            subject: msg.getSubject(),
+            body: msg.getPlainBody() || msg.getBody(),
+            dateIso: Utilities.formatDate(msg.getDate(), SpendConfig.TIMEZONE, 'yyyy-MM-dd HH:mm:ss'),
+            gmailId: gid
+          });
+          if (txn) {
+            if (cat) txn.categoria = cat;
+            txns.push(txn);
+            known[gid] = true;
+            changed = true;
+            msg.getThread().addLabel(getOrCreateLabel_(SpendConfig.LABEL_PROCESSED));
+          }
+        } catch (e) {
+          Logger.log('No se pudo incluir ' + gid + ': ' + e);
+        }
+      }
+      if (tipo === 'sin_categorizar' && cat) {
+        for (i = 0; i < txns.length; i++) {
+          if (String(txns[i].gmail_id) === gid) txns[i].categoria = cat;
+        }
+        if (values[r][idx.subject]) {
+          SpendSheet.learnCategory(ss, String(values[r][idx.subject]).split(/\s+/)[0], cat);
+        }
+        changed = true;
+      }
+      if (tipo === 'dup_sin_par' && gid) {
+        for (i = 0; i < txns.length; i++) {
+          if (String(txns[i].gmail_id) === gid) txns[i].usar_en_saldo = 'SI';
+        }
+        changed = true;
+      }
+    }
+
+    if (decision === 'ES_DUPLICADO' || decision === 'DUPLICADO') {
+      for (i = 0; i < txns.length; i++) {
+        if (gid && String(txns[i].gmail_id) === gid) txns[i].usar_en_saldo = 'NO';
+      }
+      changed = true;
+    }
+
+    values[r][idx.estado] = 'APLICADO';
+    applied += 1;
+  }
+  sh.getRange(1, 1, values.length, values[0].length).setValues(values);
+  if (changed) {
+    SpendMatcher.match(txns, accounts);
+    SpendCategorizer.categorize(txns, SpendSheet.loadCategoryRules(ss));
+    SpendSheet.rewriteTransactions(ss, txns);
+    SpendSheet.recalculateBalances(ss);
+  }
+  Logger.log('Revisiones aplicadas: ' + applied);
+  return applied;
 }

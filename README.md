@@ -19,8 +19,25 @@ Despues del setup, el trigger horario solo mira los ultimos 2 dias. Si necesitas
 4. `npm test`
 5. `npx clasp push`
 6. `npx clasp open` — ejecuta **`setupTrigger`** una vez. Autoriza Gmail + Sheets. Eso crea el libro, carga el mes y deja el trigger horario.
-7. Opcional: Script Property `GEMINI_API_KEY` para categorizar lo que no coincida con reglas.
+7. Opcional: Script Property `GEMINI_API_KEY` para categorizar con Gemini lo que no coincida con reglas. Luego ejecuta `categorizarPendientes`.
 8. En la gema, agrega el Google Sheet como conocimiento. Lee la pestaña `ParaLaGema`.
+
+## Sin parsear vs duplicados vs revisar
+
+No es lo mismo:
+
+- **Transacciones / `usar_en_saldo=NO`:** si se parseo, pero es el segundo correo del mismo codigo SINPE (o la otra pata de un interno). Ya esta registrado; no lo vuelvas a meter.
+- **Sin parsear:** el parser no entendio el correo. Marketing/avisos legales se quedan ahi. Si el extracto trae monto/SINPE, va a la hoja **Revisar** como `sin_parsear_sospechoso`.
+- **Revisar / `sin_categorizar`:** si entro a Transacciones, falta categoria.
+- **Revisar / `dup_sin_par`:** quedo como duplicado pero no hay otro mail con la misma referencia. Ahi si vale la pena mirar.
+
+Cada noche (~7pm) te llega un correo si hay pendientes. En **Revisar** llena `tu_decision`:
+
+- `INCLUIR` — meterlo (y `tu_categoria` si quieres)
+- `IGNORAR` — no es movimiento
+- `ES_DUPLICADO` — no contar en saldo
+
+Luego en Apps Script ejecuta **`aplicarRevisiones`**. **`rebuildRevisar`** reconstruye la cola desde Sin parsear + Transacciones.
 
 ## Banco Popular
 

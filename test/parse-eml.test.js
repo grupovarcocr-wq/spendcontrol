@@ -219,6 +219,16 @@ const dupNo = daviDup.filter(function (t) {
 });
 assert(dupNo.length === 1, 'DAVI 2500 credit vs SINPE de-duplicated');
 
+assert(spend.SpendParserGeneric.looksTransactional('Ha recibido 2,500.00 Colones de SINPE'), 'generic detects SINPE amount');
+assert(!spend.SpendParserGeneric.looksTransactional('Aviso legal confidencial de Davibank'), 'generic ignores legal blurb');
+const genericTxn = spend.SpendParserGeneric.parse({
+  from: 'alertas@davibank.cr',
+  subject: 'Movimiento nuevo',
+  body: 'Se registro un monto de CRC 12,345.00 por concepto de prueba SINPE'
+});
+assert(genericTxn && approx(genericTxn.monto, 12345), 'generic amount 12345 got ' + (genericTxn && genericTxn.monto));
+assert(genericTxn && genericTxn.banco === 'DAVI', 'generic bank DAVI');
+
 console.log('Passed: ' + passed + '  Failed: ' + failed);
 if (failed) {
   allTx.forEach(function (t) {

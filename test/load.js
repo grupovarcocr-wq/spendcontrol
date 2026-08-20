@@ -25,6 +25,7 @@ function loadSpend() {
     path.join('parsers', 'davibank.js'),
     path.join('parsers', 'wink.js'),
     path.join('parsers', 'popular.js'),
+    path.join('parsers', 'generic.js'),
     path.join('parsers', 'index.js'),
     'TransferMatcher.js',
     'Categorizer.js'

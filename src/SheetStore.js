@@ -38,6 +38,7 @@ var SpendSheet = {
     this.ensureSheet_(ss, SpendConfig.SHEET_BALANCES, SpendConfig.BALANCE_HEADERS);
     this.ensureSheet_(ss, SpendConfig.SHEET_CATEGORIES, SpendConfig.CATEGORY_HEADERS, SpendConfig.DEFAULT_CATEGORY_RULES);
     this.ensureSheet_(ss, SpendConfig.SHEET_UNPARSED, SpendConfig.UNPARSED_HEADERS);
+    this.ensureSheet_(ss, SpendConfig.SHEET_REVIEW, SpendConfig.REVIEW_HEADERS);
     this.ensureSheet_(ss, SpendConfig.SHEET_GEM, ['nota'], SpendConfig.GEM_NOTES);
     var leftover = ss.getSheetByName('Hoja 1') || ss.getSheetByName('Sheet1');
     if (leftover && ss.getSheets().length > 1) ss.deleteSheet(leftover);
@@ -130,8 +131,19 @@ var SpendSheet = {
     sh.getRange(2, 1, rows.length, rows[0].length).setValues(rows);
   },
 
+  knownUnparsedIds: function (ss) {
+    var rows = this.readTable_(ss.getSheetByName(SpendConfig.SHEET_UNPARSED));
+    var set = {};
+    var i;
+    for (i = 0; i < rows.length; i++) {
+      if (rows[i].gmail_id) set[String(rows[i].gmail_id)] = true;
+    }
+    return set;
+  },
+
   appendUnparsed: function (ss, row) {
     var sh = ss.getSheetByName(SpendConfig.SHEET_UNPARSED);
+    if (row.gmail_id && this.knownUnparsedIds(ss)[String(row.gmail_id)]) return;
     var now = Utilities.formatDate(new Date(), SpendConfig.TIMEZONE, 'yyyy-MM-dd HH:mm:ss');
     sh.appendRow([
       row.fecha || '',
@@ -146,7 +158,7 @@ var SpendSheet = {
 
   rowToTxn_: function (r) {
     return {
-      fecha: r.fecha,
+      fecha: SpendUtil.toIsoFecha(r.fecha),
       banco: r.banco,
       tipo: r.tipo,
       direccion: r.direccion,
@@ -201,7 +213,7 @@ var SpendSheet = {
       }
       if (!map[k]) return;
       map[k].saldo = Math.round((map[k].saldo + delta) * 100) / 100;
-      if (fecha && fecha > map[k].ultima_fecha) map[k].ultima_fecha = fecha;
+      if (fecha && SpendUtil.toIsoFecha(fecha) > map[k].ultima_fecha) map[k].ultima_fecha = SpendUtil.toIsoFecha(fecha);
     }
 
     for (i = 0; i < txns.length; i++) {

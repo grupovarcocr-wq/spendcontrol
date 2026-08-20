@@ -18,6 +18,9 @@ var SpendParsers = {
         if (txn) break;
       }
     }
+    if (!txn) {
+      txn = SpendParserGeneric.parse(meta);
+    }
     if (txn) {
       txn.gmail_id = meta.gmailId || '';
       if (!txn.fecha) txn.fecha = meta.dateIso || SpendUtil.fechaFromSinpeRef(txn.referencia);

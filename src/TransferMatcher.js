@@ -132,7 +132,12 @@ var SpendMatcher = {
         if (a.banco !== b.banco) continue;
         if (a.usar_en_saldo === 'NO' || b.usar_en_saldo === 'NO') continue;
         if (a.monto !== b.monto) continue;
-        if (a.fecha && b.fecha && a.fecha.slice(0, 10) !== b.fecha.slice(0, 10)) continue;
+        if (
+          a.fecha &&
+          b.fecha &&
+          SpendUtil.fechaDay(a.fecha) !== SpendUtil.fechaDay(b.fecha)
+        )
+          continue;
         if (a.direccion !== b.direccion) continue;
         if (a.gmail_id && a.gmail_id === b.gmail_id) continue;
         var sameStory =
