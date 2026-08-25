@@ -54,15 +54,31 @@ var SpendUtil = {
     if (text === null || text === undefined) return 0;
     var s = String(text).replace(/\s/g, '').replace(/[^\d.,\-]/g, '');
     if (!s) return 0;
+    var neg = s.charAt(0) === '-';
+    s = s.replace(/-/g, '');
     var lastComma = s.lastIndexOf(',');
     var lastDot = s.lastIndexOf('.');
-    if (lastComma > lastDot) {
+    if (lastComma !== -1 && lastComma > lastDot) {
       s = s.replace(/\./g, '').replace(',', '.');
-    } else {
-      s = s.replace(/,/g, '');
+    } else if (lastDot !== -1 && lastDot > lastComma) {
+      var afterDot = s.slice(lastDot + 1);
+      var extraDots = (s.match(/\./g) || []).length > 1;
+      if (lastComma !== -1) {
+        s = s.replace(/,/g, '');
+      } else if (extraDots || afterDot.length === 3) {
+        s = s.replace(/\./g, '');
+      }
+    } else if (lastComma !== -1) {
+      var afterComma = s.slice(lastComma + 1);
+      if ((s.match(/,/g) || []).length > 1 || afterComma.length === 3) {
+        s = s.replace(/,/g, '');
+      } else {
+        s = s.replace(',', '.');
+      }
     }
     var n = parseFloat(s);
-    return isNaN(n) ? 0 : n;
+    if (isNaN(n)) return 0;
+    return neg ? -n : n;
   },
 
   findAmount: function (text, patterns) {
@@ -219,8 +235,41 @@ var SpendUtil = {
       usar_en_saldo: 'SI',
       pata: 'unica',
       subject: '',
-      from: ''
+      from: '',
+      cat_fuente: '',
+      labels_fuente: '',
+      cat_log: '',
+      wallet_record_id: '',
+      wallet_account_id: '',
+      wallet_category_id: '',
+      wallet_label_ids: '',
+      wallet_push_status: '',
+      wallet_push_error: ''
     };
+  },
+
+  commerceKey: function (txn) {
+    var s = this.normalizeSpace(txn.contraparte || txn.descripcion || '');
+    if (!s) s = this.normalizeSpace(txn.subject || '');
+    s = s.replace(/^interno\s+/i, '');
+    var parts = s.split(/\s+/).filter(function (w) {
+      return w.length > 1 && !/^(de|del|la|el|los|las|por|con|y|a)$/i.test(w);
+    });
+    return parts.slice(0, 4).join(' ').slice(0, 48);
+  },
+
+  truncate: function (s, n) {
+    s = String(s || '');
+    if (s.length <= n) return s;
+    return s.slice(0, n - 1) + '…';
+  },
+
+  toIso8601: function (value) {
+    var iso = this.toIsoFecha(value);
+    if (!iso) return '';
+    var day = iso.slice(0, 10);
+    var time = iso.length >= 19 ? iso.slice(11, 19) : '00:00:00';
+    return day + 'T' + time + '-06:00';
   },
 
   looksLikeBase64: function (s) {

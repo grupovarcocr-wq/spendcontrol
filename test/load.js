@@ -28,7 +28,8 @@ function loadSpend() {
     path.join('parsers', 'generic.js'),
     path.join('parsers', 'index.js'),
     'TransferMatcher.js',
-    'Categorizer.js'
+    'Categorizer.js',
+    'WalletMapper.js'
   ];
   files.forEach(function (rel) {
     const full = path.join(root, rel);

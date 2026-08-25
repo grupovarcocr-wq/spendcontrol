@@ -21,6 +21,22 @@ var SpendCategorizer = {
     return best;
   },
 
+  matchRuleRow: function (text, rules) {
+    var hay = SpendUtil.lower(text || '');
+    var i;
+    var best = null;
+    var bestLen = 0;
+    for (i = 0; i < rules.length; i++) {
+      var key = SpendUtil.lower(rules[i][0] || rules[i].palabra_clave);
+      if (!key) continue;
+      if (hay.indexOf(key) !== -1 && key.length > bestLen) {
+        best = rules[i];
+        bestLen = key.length;
+      }
+    }
+    return best;
+  },
+
   categorizeOne: function (txn, rules, geminiFn) {
     if (txn.es_interno || txn.tipo === 'transferencia_interna') {
       txn.categoria = 'transferencia_interna';
@@ -80,7 +96,9 @@ var SpendCategorizer = {
       ' descripcion=' + txn.descripcion +
       ' contraparte=' + txn.contraparte;
     var url =
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=' +
+      'https://generativelanguage.googleapis.com/v1beta/models/' +
+      SpendConfig.GEMINI_MODEL +
+      ':generateContent?key=' +
       encodeURIComponent(apiKey);
     var payload = {
       contents: [{ parts: [{ text: prompt }] }]

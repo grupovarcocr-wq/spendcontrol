@@ -32,6 +32,7 @@ var SpendReview = {
         'PENDIENTE',
         '',
         '',
+        '',
         'sin_parsear_sospechoso',
         u.motivo || 'parser_no_match',
         SpendParserGeneric.detectAmount(blob) || '',
@@ -47,8 +48,11 @@ var SpendReview = {
     var txns = SpendSheet.loadTransactions(ss);
     for (i = 0; i < txns.length; i++) {
       var t = txns[i];
-      if (String(t.categoria) !== 'sin_categorizar') continue;
       if (String(t.usar_en_saldo).toUpperCase() === 'NO') continue;
+      var needsCat =
+        String(t.categoria) === 'sin_categorizar' || String(t.cat_fuente) === 'gemini_fail';
+      if (t.es_interno === true || t.es_interno === 'TRUE') continue;
+      if (!needsCat) continue;
       var keyCat = String(t.gmail_id || t.referencia || i) + '|sin_categorizar';
       if (known[keyCat]) continue;
       known[keyCat] = true;
@@ -56,15 +60,16 @@ var SpendReview = {
         'PENDIENTE',
         '',
         '',
-        'sin_categorizar',
-        'falta categoria',
-        t.monto || '',
         '',
+        'sin_categorizar',
+        t.cat_log || 'falta categoria Wallet',
+        t.monto || '',
+        t.categoria || '',
         t.fecha || '',
         t.from || '',
         t.descripcion || t.subject || '',
         t.gmail_id || '',
-        [t.banco, t.tipo, t.contraparte, t.descripcion].join(' | ')
+        [t.banco, t.tipo, t.contraparte, t.descripcion, t.cat_fuente, t.cat_log].join(' | ')
       ]);
     }
 
@@ -84,6 +89,7 @@ var SpendReview = {
       known[keyDup] = true;
       toAdd.push([
         'PENDIENTE',
+        '',
         '',
         '',
         'dup_sin_par',
@@ -131,7 +137,7 @@ var SpendReview = {
         '<p><b>sin_categorizar</b>: si esta en Transacciones; falta categoria.</p>' +
         '<p><b>dup_sin_par</b>: quedo con usar_en_saldo=NO y no encontre otra pata con la misma referencia. Conviene mirarlo.</p>' +
         '<p>En la hoja pon <code>tu_decision</code>: INCLUIR, IGNORAR o ES_DUPLICADO. ' +
-        'Si aplica, <code>tu_categoria</code>. Luego ejecuta <b>aplicarRevisiones</b> en Apps Script.</p>' +
+        'Si aplica, <code>tu_categoria</code> y <code>tu_labels</code> (nombres o IDs de Wallet). Luego ejecuta <b>aplicarRevisiones</b>.</p>' +
         '<p><a href="' +
         url +
         '">Abrir hoja Revisar</a></p>'

@@ -1,57 +1,39 @@
 # SpendControl
 
-Gmail lee las alertas de **BAC, DAVIbank, WINK y Banco Popular**, las parsea y las deja en un Google Sheet. Tu gema de Gemini usa esa hoja para **conciliar** el chat mensual, no para reemplazar lo que ya anotaste.
+Gmail lee alertas de **BAC, DAVIbank, WINK y Banco Popular**, las parsea y las sube a **Wallet** (BudgetBakers). El Google Sheet es cola de revisión, aprendizaje y espejo para la **Gema**.
 
-## Chat mensual de la gema
+## Ciclo
 
-Abres un chat por mes. A mitad de agosto (2026) el chat ya lleva movimientos hasta el **17**. El script, en el primer `setupTrigger`, carga **todo agosto** desde Gmail:
-
-- **1–17 ago:** espejo para comparar con lo que ya ingresaste. No los vuelvas a sumar en el chat como gastos nuevos.
-- **18 y 19 ago** (ayer y hoy): es lo que te falta en el chat; deberia salir en el Sheet si el banco aviso a Gmail.
-
-Despues del setup, el trigger horario solo mira los ultimos 2 dias. Si necesitas recargar el mes, ejecuta `backfillMonth`.
+1. Gmail recibe alertas (Popular: reenvío Hotmail → Gmail).
+2. Apps Script parsea monto, fecha, cuenta, comercio, SINPE e internos.
+3. Catálogo de **cuentas, categorías y labels** se lee de Wallet (`syncWalletCatalog`).
+4. Override aprendido o **Gemini** elige categoría y labels de Wallet (logs en `cat_fuente` / `cat_log`).
+5. Alta confianza → `POST /records` a Wallet (account, amount, category, labels, date/time, note, payer, status).
+6. Dudoso → hoja **Revisar**. Tu corrección se aprende y se empuja a Wallet.
+7. Cada mañana `syncWalletMirror` escribe **WalletCuentas** + **WalletProgramados** (sí Gema) y **BalanceHoy** (solo balancear; la Gema no los cuenta como gastos).
 
 ## Setup
 
-1. Instala Node 18+ (en Windows, cierra y reabre la terminal despues de instalarlo, o antepone `C:\Program Files\nodejs` al PATH).
-2. `npm install`
-3. `npx clasp login` (cuenta de Gmail donde llegan los bancos).
-4. `npm test`
-5. `npx clasp push`
-6. `npx clasp open` — ejecuta **`setupTrigger`** una vez. Autoriza Gmail + Sheets. Eso crea el libro, carga el mes y deja el trigger horario.
-7. Opcional: Script Property `GEMINI_API_KEY` para categorizar con Gemini lo que no coincida con reglas. Luego ejecuta `categorizarPendientes`.
-8. En la gema, agrega el Google Sheet como conocimiento. Lee la pestaña `ParaLaGema`.
+1. Node 18+ (en Windows: `$env:PATH = "C:\Program Files\nodejs;" + $env:PATH`).
+2. `npm install` · `npx clasp login` · `npm test` · `npx clasp push` · `npx clasp open`
+3. Script properties:
+   - `WALLET_API_TOKEN` — token Premium en [Wallet web](https://web.budgetbakers.com)
+   - `GEMINI_API_KEY` — [AI Studio](https://aistudio.google.com/apikey)
+   - `WALLET_DRY_RUN=true` — opcional, loguea POST sin escribir
+4. Deja Wallet al día: nombres de cuenta con últimos 4 dígitos, categorías, labels, pagos programados.
+5. Ejecuta **`setupTrigger`** (Gmail + Sheets + UrlFetch). Triggers: ingest horario, correo revisión ~7pm, espejo Gema ~7am.
+6. Ejecuta **`syncWalletCatalog`** y luego **`walletDryRun`** antes del primer push real.
+7. En la Gema, adjunta el Sheet y lee `ParaLaGema`.
 
-## Sin parsear vs duplicados vs revisar
+Funciones útiles: `ingestGmail`, `backfillMonth`, `backfillWallet`, `pushPendientesWallet`, `syncWalletMirror`, `aplicarRevisiones`, `rebuildRevisar` (sin correo), `categorizarPendientes`.
 
-No es lo mismo:
+## Gema vs BalanceHoy
 
-- **Transacciones / `usar_en_saldo=NO`:** si se parseo, pero es el segundo correo del mismo codigo SINPE (o la otra pata de un interno). Ya esta registrado; no lo vuelvas a meter.
-- **Sin parsear:** el parser no entendio el correo. Marketing/avisos legales se quedan ahi. Si el extracto trae monto/SINPE, va a la hoja **Revisar** como `sin_parsear_sospechoso`.
-- **Revisar / `sin_categorizar`:** si entro a Transacciones, falta categoria.
-- **Revisar / `dup_sin_par`:** quedo como duplicado pero no hay otro mail con la misma referencia. Ahi si vale la pena mirar.
+- **WalletCuentas / WalletProgramados:** estado de cuentas y qué debes pagar pronto.
+- **BalanceHoy:** movimientos con fecha de hoy (script + manuales en Wallet). **No los sumes en el chat de gastos.**
 
-Cada noche (~7pm) te llega un correo si hay pendientes. En **Revisar** llena `tu_decision`:
+## Revisar
 
-- `INCLUIR` — meterlo (y `tu_categoria` si quieres)
-- `IGNORAR` — no es movimiento
-- `ES_DUPLICADO` — no contar en saldo
+`tu_decision`: INCLUIR / IGNORAR / ES_DUPLICADO. `tu_categoria` y `tu_labels`: nombre o UUID de Wallet. Luego `aplicarRevisiones`.
 
-Luego en Apps Script ejecuta **`aplicarRevisiones`**. **`rebuildRevisar`** reconstruye la cola desde Sin parsear + Transacciones.
-
-## Banco Popular
-
-Las alertas originales van a Hotmail. Configura reenvio automatico a Gmail. El parser entiende reenvios `RV:`.
-
-## Cuentas
-
-En la hoja `Cuentas` pon `saldo_inicial` real. Mascaras semilla: BAC `7393`/`5436`/`5901`, DAVI `2741`, Popular `3574`, WINK `7001` y ahorros.
-
-## Comandos
-
-```powershell
-$env:PATH = "C:\Program Files\nodejs;" + $env:PATH
-npm test
-npx clasp push
-npx clasp open
-```
+Logs Gemini: `gemini_ok`, `gemini_fail`, `override`, `skipped_transfer`. Si falla o está mal, corrige en Revisar; el comercio queda para la siguiente lectura.

@@ -6,33 +6,33 @@ function backfillMonth() {
   return ingestGmailWithQuery_(monthQuery_());
 }
 
-function setupTrigger() {
+function deleteTriggersNamed_(name) {
   var triggers = ScriptApp.getProjectTriggers();
   var i;
   for (i = 0; i < triggers.length; i++) {
-    if (triggers[i].getHandlerFunction() === 'ingestGmail') {
+    if (triggers[i].getHandlerFunction() === name) {
       ScriptApp.deleteTrigger(triggers[i]);
     }
   }
+}
+
+function setupTrigger() {
+  deleteTriggersNamed_('ingestGmail');
+  deleteTriggersNamed_('enviarConsultaRevision');
+  deleteTriggersNamed_('syncWalletMirror');
   ScriptApp.newTrigger('ingestGmail').timeBased().everyHours(1).create();
-  var reviewTriggers = ScriptApp.getProjectTriggers();
-  for (i = 0; i < reviewTriggers.length; i++) {
-    if (reviewTriggers[i].getHandlerFunction() === 'enviarConsultaRevision') {
-      ScriptApp.deleteTrigger(reviewTriggers[i]);
-    }
-  }
   ScriptApp.newTrigger('enviarConsultaRevision').timeBased().atHour(19).everyDays(1).create();
+  ScriptApp.newTrigger('syncWalletMirror').timeBased().atHour(7).everyDays(1).create();
   var result = backfillMonth();
   var ss = SpreadsheetApp.openById(result.spreadsheetId);
-  Logger.log(
-    'Mes cargado desde Gmail: ' +
-      result.nuevas +
-      ' movimientos nuevos. Sheet: ' +
-      ss.getUrl()
-  );
-  Logger.log(
-    'Este Sheet es para CONCILIAR con el chat mensual de la gema, no para volver a anotar lo del 1-17. Revisa 18 y 19 ago que te faltan en el chat.'
-  );
+  try {
+    syncWalletCatalog();
+  } catch (e) {
+    Logger.log('Catalogo Wallet: ' + e);
+  }
+  SpendSheet.refreshGemNotes_(ss);
+  Logger.log('Mes cargado: ' + result.nuevas + ' nuevos. Sheet: ' + ss.getUrl());
+  Logger.log('Correo de revision: 1 vez al dia ~7pm. Espejo Gema: syncWalletMirror ~7am.');
 }
 
 function createSpreadsheet() {
@@ -41,13 +41,100 @@ function createSpreadsheet() {
   return ss.getUrl();
 }
 
+function walletTokenOrLog_() {
+  var token = PropertiesService.getScriptProperties().getProperty(SpendConfig.PROP_WALLET_TOKEN);
+  if (!token) {
+    Logger.log('Pon WALLET_API_TOKEN en Script Properties (Wallet web, plan Premium).');
+    return '';
+  }
+  return token;
+}
+
+function loadOrSyncCatalog_(ss) {
+  var catalog = SpendWalletMap.loadCatalogFromSheet(ss);
+  if (catalog.accounts.length && catalog.categories.length) return catalog;
+  if (!walletTokenOrLog_()) return catalog;
+  try {
+    syncWalletCatalog();
+  } catch (e) {
+    Logger.log('Catalogo Wallet (ingest continua): ' + e);
+    return catalog;
+  }
+  return SpendWalletMap.loadCatalogFromSheet(ss);
+}
+
+function applyWalletEnrich_(ss, txns) {
+  var catalog = loadOrSyncCatalog_(ss);
+  var rules = SpendSheet.loadCategoryRules(ss);
+  var apiKey = PropertiesService.getScriptProperties().getProperty(SpendConfig.PROP_GEMINI_KEY);
+  var geminiFn = null;
+  if (apiKey && catalog.categories.length) {
+    geminiFn = function (txn, cat) {
+      return SpendWalletMap.askGeminiWallet(txn, cat || catalog, apiKey);
+    };
+  }
+  SpendWalletMap.enrich(txns, catalog, rules, geminiFn);
+  return catalog;
+}
+
+function recordIdFromResult_(r) {
+  if (!r) return '';
+  if (r.record && r.record.id) return String(r.record.id);
+  if (r.data && r.data.id) return String(r.data.id);
+  if (r.id) return String(r.id);
+  if (r.created && r.created.id) return String(r.created.id);
+  return '';
+}
+
+function pushReadyTxns_(txns, catalog) {
+  if (!walletTokenOrLog_()) return 0;
+  var readyIdx = [];
+  var payloads = [];
+  var i;
+  for (i = 0; i < txns.length; i++) {
+    if (!SpendWalletMap.isPushReady(txns[i])) continue;
+    var rec = SpendWalletMap.toWalletRecord(txns[i], catalog);
+    if (!rec || !rec.recordDate) {
+      txns[i].wallet_push_status = 'skip';
+      txns[i].wallet_push_error = 'payload incompleto';
+      continue;
+    }
+    readyIdx.push(i);
+    payloads.push(rec);
+  }
+  if (!payloads.length) {
+    Logger.log('Wallet: nada listo para POST');
+    return 0;
+  }
+  var out = SpendWallet.postRecords(payloads);
+  for (i = 0; i < readyIdx.length; i++) {
+    var t = txns[readyIdx[i]];
+    var r = out.results[i] || {};
+    if (out.dryRun) {
+      t.wallet_push_status = 'dry_run';
+      t.wallet_push_error = '';
+      continue;
+    }
+    var ok = r.success !== false && !r.error;
+    var id = recordIdFromResult_(r);
+    if (ok) {
+      t.wallet_record_id = id || t.wallet_record_id;
+      t.wallet_push_status = 'ok';
+      t.wallet_push_error = '';
+    } else {
+      t.wallet_push_status = 'error';
+      t.wallet_push_error = String(r.error || r.message || JSON.stringify(r)).slice(0, 200);
+    }
+  }
+  Logger.log('Wallet POST records: ' + payloads.length + (out.dryRun ? ' (dry-run)' : ''));
+  return payloads.length;
+}
+
 function ingestGmailWithQuery_(query) {
   var ss = SpendSheet.getSpreadsheet();
   var existing = SpendSheet.loadTransactions(ss);
   var knownIds = SpendSheet.knownGmailIds(existing);
   var accounts = SpendSheet.loadAccounts(ss);
-  var rules = SpendSheet.loadCategoryRules(ss);
-  var apiKey = PropertiesService.getScriptProperties().getProperty(SpendConfig.PROP_GEMINI_KEY);
   var label = getOrCreateLabel_(SpendConfig.LABEL_PROCESSED);
 
   var threads = searchAllThreads_(query);
@@ -95,32 +182,26 @@ function ingestGmailWithQuery_(query) {
     }
   }
 
-  if (!fresh.length) {
+  var combined = existing.map(SpendSheet.rowToTxn_);
+  if (fresh.length) {
+    combined = combined.concat(fresh);
+    SpendMatcher.match(combined, accounts);
+  } else {
     SpendSheet.recalculateBalances(ss);
     SpendReview.refresh(ss);
-    SpendReview.emailIfPending(ss);
     return { nuevas: 0, spreadsheetId: ss.getId() };
   }
 
-  var combined = existing.map(SpendSheet.rowToTxn_).concat(fresh);
-  SpendMatcher.match(combined, accounts);
-
-  var geminiFn = null;
-  if (apiKey) {
-    geminiFn = function (txn) {
-      var cat = SpendCategorizer.askGemini(txn, apiKey);
-      if (cat && cat !== 'sin_categorizar' && txn.descripcion) {
-        SpendSheet.learnCategory(ss, String(txn.descripcion).split(' ')[0], cat);
-      }
-      return cat;
-    };
-  }
-  SpendCategorizer.categorize(combined, rules, geminiFn);
-
+  var catalog = applyWalletEnrich_(ss, combined);
   SpendSheet.rewriteTransactions(ss, combined);
   SpendSheet.recalculateBalances(ss);
+  try {
+    pushReadyTxns_(combined, catalog);
+    SpendSheet.rewriteTransactions(ss, combined);
+  } catch (e) {
+    Logger.log('Push Wallet: ' + e);
+  }
   SpendReview.refresh(ss);
-  SpendReview.emailIfPending(ss);
   return { nuevas: fresh.length, spreadsheetId: ss.getId() };
 }
 
@@ -200,35 +281,118 @@ function enviarConsultaRevision() {
 }
 
 function rebuildRevisar() {
-  return enviarConsultaRevision();
+  var ss = SpendSheet.getSpreadsheet();
+  var n = SpendReview.refresh(ss);
+  Logger.log('Pendientes en Revisar (sin correo): ' + n);
+  return n;
+}
+
+function syncWalletCatalog() {
+  if (!walletTokenOrLog_()) return { accounts: 0, categories: 0, labels: 0 };
+  var ss = SpendSheet.getSpreadsheet();
+  var accounts = SpendWallet.getAccounts();
+  var categories = SpendWallet.getCategories();
+  var labels = SpendWallet.getLabels();
+  SpendSheet.writeWalletCatalog(ss, accounts, categories, labels);
+  Logger.log(
+    'Wallet catalogo: ' + accounts.length + ' cuentas, ' + categories.length + ' categorias, ' + labels.length + ' labels'
+  );
+  return { accounts: accounts.length, categories: categories.length, labels: labels.length };
+}
+
+function syncWalletMirror() {
+  if (!walletTokenOrLog_()) return 0;
+  var ss = SpendSheet.getSpreadsheet();
+  var accounts = SpendWallet.getAccounts();
+  var categories = SpendWallet.getCategories();
+  var labels = SpendWallet.getLabels();
+  SpendSheet.writeWalletCatalog(ss, accounts, categories, labels);
+  var orders = SpendWallet.getStandingOrders();
+  SpendSheet.writeScheduled(ss, orders);
+  var today = SpendWallet.getRecordsToday();
+  SpendSheet.writeBalanceToday(ss, today, accounts, categories);
+  SpendSheet.refreshGemNotes_(ss);
+  Logger.log(
+    'Espejo Gema: ' + accounts.length + ' cuentas, ' + orders.length + ' programados. BalanceHoy: ' + today.length + ' (NO para Gema).'
+  );
+  return today.length;
+}
+
+function walletDryRun() {
+  PropertiesService.getScriptProperties().setProperty(SpendConfig.PROP_WALLET_DRY_RUN, 'true');
+  var ss = SpendSheet.getSpreadsheet();
+  var txns = SpendSheet.loadTransactions(ss).map(SpendSheet.rowToTxn_);
+  var catalog = applyWalletEnrich_(ss, txns);
+  var n = pushReadyTxns_(txns, catalog);
+  SpendSheet.rewriteTransactions(ss, txns);
+  Logger.log('walletDryRun payloads: ' + n + '. Mira Execution log y columna wallet_push_status=dry_run.');
+  return n;
+}
+
+function pushPendientesWallet() {
+  PropertiesService.getScriptProperties().deleteProperty(SpendConfig.PROP_WALLET_DRY_RUN);
+  var ss = SpendSheet.getSpreadsheet();
+  var txns = SpendSheet.loadTransactions(ss).map(SpendSheet.rowToTxn_);
+  var catalog = applyWalletEnrich_(ss, txns);
+  var n = pushReadyTxns_(txns, catalog);
+  SpendSheet.rewriteTransactions(ss, txns);
+  SpendReview.refresh(ss);
+  return n;
+}
+
+function backfillWallet() {
+  var ingest = backfillMonth();
+  var n = pushPendientesWallet();
+  Logger.log('backfillWallet ingest nuevas=' + ingest.nuevas + ' push=' + n);
+  return { nuevas: ingest.nuevas, push: n, spreadsheetId: ingest.spreadsheetId };
 }
 
 function categorizarPendientes() {
   var ss = SpendSheet.getSpreadsheet();
   var apiKey = PropertiesService.getScriptProperties().getProperty(SpendConfig.PROP_GEMINI_KEY);
   if (!apiKey) {
-    Logger.log('Pon GEMINI_API_KEY en Script Properties para categorizar con Gemini.');
+    Logger.log('Pon GEMINI_API_KEY en Script Properties.');
     return 0;
   }
   var txns = SpendSheet.loadTransactions(ss).map(SpendSheet.rowToTxn_);
+  var catalog = applyWalletEnrich_(ss, txns);
   var n = 0;
   var i;
   for (i = 0; i < txns.length; i++) {
-    if (String(txns[i].categoria) !== 'sin_categorizar') continue;
-    if (String(txns[i].usar_en_saldo).toUpperCase() === 'NO') continue;
-    var cat = SpendCategorizer.askGemini(txns[i], apiKey);
-    if (!cat) continue;
-    txns[i].categoria = cat;
-    n += 1;
-    if (txns[i].descripcion) {
-      SpendSheet.learnCategory(ss, String(txns[i].descripcion).split(/\s+/)[0], cat);
-    }
+    if (txns[i].cat_fuente === 'gemini_ok' || txns[i].cat_fuente === 'override') n += 1;
   }
-  if (n) {
+  SpendSheet.rewriteTransactions(ss, txns);
+  try {
+    pushReadyTxns_(txns, catalog);
     SpendSheet.rewriteTransactions(ss, txns);
+  } catch (e) {
+    Logger.log('Push Wallet: ' + e);
   }
-  Logger.log('Categorizados con Gemini: ' + n);
+  Logger.log('categorizarPendientes revisados: ' + txns.length + ' con fuente Gemini/override ~' + n);
   return n;
+}
+
+function applyWalletCorrection_(ss, txn, catRaw, labelsRaw, catalog) {
+  catalog = catalog || SpendWalletMap.loadCatalogFromSheet(ss);
+  var catObj = SpendWalletMap.findCategoryByIdOrName(catRaw, catalog.categories);
+  if (catObj) {
+    txn.categoria = catObj.name;
+    txn.wallet_category_id = String(catObj.id);
+    txn.cat_fuente = 'override';
+    txn.cat_log = 'revision humana ' + catObj.name;
+  } else if (catRaw) {
+    txn.categoria = catRaw;
+    txn.cat_fuente = 'override';
+    txn.cat_log = 'revision humana sin match catalogo';
+  }
+  if (labelsRaw) {
+    var labs = SpendWalletMap.findLabels(labelsRaw, catalog.labels);
+    txn.wallet_label_ids = labs.ids.join(',');
+    txn.labels_fuente = 'override';
+  }
+  var key = SpendUtil.commerceKey(txn);
+  SpendSheet.learnCategory(ss, key, txn.categoria, txn.wallet_category_id, txn.wallet_label_ids);
+  return txn;
 }
 
 function aplicarRevisiones() {
@@ -243,6 +407,7 @@ function aplicarRevisiones() {
   var txns = SpendSheet.loadTransactions(ss).map(SpendSheet.rowToTxn_);
   var known = SpendSheet.knownGmailIds(txns);
   var accounts = SpendSheet.loadAccounts(ss);
+  var catalog = loadOrSyncCatalog_(ss);
   var changed = false;
   var applied = 0;
   var r;
@@ -254,7 +419,8 @@ function aplicarRevisiones() {
     if (!decision) continue;
     var tipo = String(values[r][idx.tipo_alerta] || '');
     var gid = String(values[r][idx.gmail_id] || '');
-    var cat = SpendUtil.lower(values[r][idx.tu_categoria] || '').replace(/[^a-z_]/g, '');
+    var catRaw = String((idx.tu_categoria !== undefined ? values[r][idx.tu_categoria] : '') || '');
+    var labelsRaw = String((idx.tu_labels !== undefined ? values[r][idx.tu_labels] : '') || '');
     var i;
 
     if (decision === 'INCLUIR' || decision === 'SI' || decision === 'INCLUIR_SI') {
@@ -269,7 +435,7 @@ function aplicarRevisiones() {
             gmailId: gid
           });
           if (txn) {
-            if (cat) txn.categoria = cat;
+            applyWalletCorrection_(ss, txn, catRaw, labelsRaw, catalog);
             txns.push(txn);
             known[gid] = true;
             changed = true;
@@ -279,12 +445,11 @@ function aplicarRevisiones() {
           Logger.log('No se pudo incluir ' + gid + ': ' + e);
         }
       }
-      if (tipo === 'sin_categorizar' && cat) {
+      if (tipo === 'sin_categorizar') {
         for (i = 0; i < txns.length; i++) {
-          if (String(txns[i].gmail_id) === gid) txns[i].categoria = cat;
-        }
-        if (values[r][idx.subject]) {
-          SpendSheet.learnCategory(ss, String(values[r][idx.subject]).split(/\s+/)[0], cat);
+          if (String(txns[i].gmail_id) === gid) {
+            applyWalletCorrection_(ss, txns[i], catRaw, labelsRaw, catalog);
+          }
         }
         changed = true;
       }
@@ -309,9 +474,15 @@ function aplicarRevisiones() {
   sh.getRange(1, 1, values.length, values[0].length).setValues(values);
   if (changed) {
     SpendMatcher.match(txns, accounts);
-    SpendCategorizer.categorize(txns, SpendSheet.loadCategoryRules(ss));
+    catalog = applyWalletEnrich_(ss, txns);
     SpendSheet.rewriteTransactions(ss, txns);
     SpendSheet.recalculateBalances(ss);
+    try {
+      pushReadyTxns_(txns, catalog);
+      SpendSheet.rewriteTransactions(ss, txns);
+    } catch (e) {
+      Logger.log('Push Wallet: ' + e);
+    }
   }
   Logger.log('Revisiones aplicadas: ' + applied);
   return applied;

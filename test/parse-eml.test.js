@@ -229,6 +229,53 @@ const genericTxn = spend.SpendParserGeneric.parse({
 assert(genericTxn && approx(genericTxn.monto, 12345), 'generic amount 12345 got ' + (genericTxn && genericTxn.monto));
 assert(genericTxn && genericTxn.banco === 'DAVI', 'generic bank DAVI');
 
+assert(approx(spend.SpendUtil.parseAmount('16.355'), 16355), 'CR miles 16.355 → 16355 got ' + spend.SpendUtil.parseAmount('16.355'));
+assert(approx(spend.SpendUtil.parseAmount('23.120'), 23120), 'CR miles 23.120 → 23120');
+assert(approx(spend.SpendUtil.parseAmount('16.355,00'), 16355), 'CR 16.355,00 → 16355');
+assert(approx(spend.SpendUtil.parseAmount('23.120,00'), 23120), 'CR 23.120,00 → 23120');
+assert(approx(spend.SpendUtil.parseAmount('12,345.00'), 12345), 'US 12,345.00');
+assert(approx(spend.SpendUtil.parseAmount('23.12'), 23.12), 'decimal 23.12');
+
+const catalog = {
+  accounts: [
+    { id: 'acc-bac', name: 'BAC colones 7393', bankAccountNumber: '7393', archived: false },
+    { id: 'acc-pop', name: 'Popular 3574', bankAccountNumber: '3574', archived: false }
+  ],
+  categories: [{ id: 'cat-food', name: 'Food & Drinks' }],
+  labels: [{ id: 'lab-card', name: 'Tarjeta' }]
+};
+const fakeTxn = spend.SpendUtil.emptyTxn();
+fakeTxn.banco = 'BAC';
+fakeTxn.cuenta_mascara = '7393';
+fakeTxn.monto = 16355;
+fakeTxn.direccion = 'sale';
+fakeTxn.tipo = 'pago';
+fakeTxn.descripcion = 'Pago ICE';
+fakeTxn.contraparte = 'ICE';
+fakeTxn.fecha = '2026-08-20 10:00:00';
+fakeTxn.referencia = 'ABC123';
+fakeTxn.gmail_id = 'msg123';
+const accHit = spend.SpendWalletMap.findAccount(fakeTxn, catalog.accounts);
+assert(accHit && accHit.id === 'acc-bac', 'map account BAC 7393');
+const rec = spend.SpendWalletMap.toWalletRecord(
+  Object.assign({}, fakeTxn, { wallet_account_id: 'acc-bac', wallet_category_id: 'cat-food', wallet_label_ids: 'lab-card' }),
+  catalog
+);
+assert(rec && rec.amount === -16355, 'wallet amount signed expense got ' + (rec && rec.amount));
+assert(rec && rec.counterParty === 'ICE', 'wallet payer');
+assert(rec && rec.recordState === 'cleared', 'wallet cleared');
+assert(rec && rec.note.indexOf('BAC') !== -1, 'wallet note');
+assert(rec && rec.labelIds && rec.labelIds[0] === 'lab-card', 'wallet labels');
+
+const ovTxn = spend.SpendUtil.emptyTxn();
+ovTxn.descripcion = 'KERGUSS MINIMARKET';
+ovTxn.contraparte = 'KERGUSS MINIMARKET';
+ovTxn.direccion = 'sale';
+ovTxn.monto = 1000;
+spend.SpendWalletMap.enrichOne(ovTxn, catalog, [['kerguss', 'alimentacion', 'cat-food', 'lab-card']], null);
+assert(ovTxn.cat_fuente === 'override', 'kerguss override fuente');
+assert(ovTxn.wallet_category_id === 'cat-food', 'kerguss category id');
+
 console.log('Passed: ' + passed + '  Failed: ' + failed);
 if (failed) {
   allTx.forEach(function (t) {
