@@ -279,6 +279,64 @@ var SpendWalletMap = {
     return SpendUtil.fechaDay(raw);
   },
 
+  accountInitialBalance: function (acc) {
+    if (!acc) return 0;
+    var v = acc.initialBalance;
+    if (v != null && typeof v === 'object' && v.value != null) return Number(v.value) || 0;
+    return Number(v) || 0;
+  },
+
+  accountReportedBalance: function (acc) {
+    if (!acc) return null;
+    var keys = ['balance', 'currentBalance', 'balanceAmount', 'availableBalance'];
+    var i;
+    for (i = 0; i < keys.length; i++) {
+      var v = acc[keys[i]];
+      if (v == null || v === '') continue;
+      if (typeof v === 'number') return v;
+      if (typeof v === 'object' && v.value != null) return Number(v.value) || 0;
+      var n = Number(v);
+      if (!isNaN(n)) return n;
+    }
+    return null;
+  },
+
+  transferPairId: function (rec) {
+    if (!rec) return '';
+    var t = rec.transfer || {};
+    return String(t.recordId || t.pairedRecordId || t.mirrorRecordId || rec.transferRecordId || '');
+  },
+
+  buildTransferPairs: function (recs) {
+    var pairOf = {};
+    var i;
+    for (i = 0; i < (recs || []).length; i++) {
+      var id = String(recs[i].id || '');
+      var pair = this.transferPairId(recs[i]);
+      if (!id || !pair) continue;
+      pairOf[id] = pair;
+      if (!pairOf[pair]) pairOf[pair] = id;
+    }
+    return pairOf;
+  },
+
+  sumByAccount: function (recs) {
+    var map = {};
+    var i;
+    for (i = 0; i < (recs || []).length; i++) {
+      var accId = String(recs[i].accountId || '');
+      if (!accId) continue;
+      var amt = Number(this.recordAmountValue(recs[i]));
+      if (isNaN(amt)) amt = 0;
+      map[accId] = Math.round(((map[accId] || 0) + amt) * 100) / 100;
+    }
+    return map;
+  },
+
+  newInitialAfterDelete: function (initialAntes, sumaBorrar) {
+    return Math.round((Number(initialAntes) + Number(sumaBorrar || 0)) * 100) / 100;
+  },
+
   isPushReady: function (txn) {
     if (this.isBeforePushFrom(txn)) return false;
     var st = String(txn.wallet_push_status || '').toLowerCase();

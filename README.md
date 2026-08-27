@@ -24,11 +24,11 @@ Gmail lee alertas de **BAC, DAVIbank, WINK y Banco Popular**, las parsea y las s
    - `WALLET_DRY_RUN=true` — opcional, loguea POST/DELETE sin escribir
 4. Deja Wallet al día **a mano** (saldos, programados). El script no rellena el histórico.
 5. Ejecuta **`setupTrigger`** (Gmail + Sheets + UrlFetch). Triggers: ingest horario, correo revisión ~7pm, espejo Gema ~7am. **No hace backfill del mes.**
-6. Ejecuta **`organizarWallet`**: marca el histórico en Transacciones y llena **WalletSubidos** con lo que SpendControl ya POST (notas `g:…`). Revisa `tu_decision` BORRAR / CONSERVAR y corre **`aplicarLimpiezaWallet`**.
+6. Si Wallet quedó hecho un colocho: **`prepararResetWalletAnio`** (o `…Mes`) → revisa **WalletEstado** + **WalletSubidos** → `WALLET_RESET_CONFIRM=CONFIRMO` → **`aplicarResetWallet`**. Eso borra el rango, deja los saldos igual (ajusta `initialBalance`) y corta el push a mañana.
 7. Ejecuta **`syncWalletCatalog`**. Opcional: `walletDryRun` antes del primer push real (≥ corte).
 8. En la Gema, adjunta el Sheet y lee `ParaLaGema`.
 
-Funciones útiles: `organizarWallet`, `aplicarLimpiezaWallet`, `cerrarHistoricoWallet`, `fijarCorteWalletManana`, `ingestGmail`, `syncWalletMirror`, `aplicarRevisiones`, `rebuildRevisar`, `categorizarPendientes`.
+Funciones útiles: `prepararResetWalletAnio`, `prepararResetWalletMes`, `aplicarResetWallet`, `snapshotEstadoWallet`, `organizarWallet`, `aplicarLimpiezaWallet`, `ingestGmail`, `syncWalletMirror`, `aplicarRevisiones`.
 
 ## Gema vs BalanceHoy
 
@@ -43,11 +43,23 @@ Tipos: `sin_parsear_sospechoso`, `sin_categorizar`, **`confirmar_wallet`** (Gemi
 
 Logs Gemini: `gemini_ok`, `gemini_fail`, `override`, `skipped_transfer`, `skipped_before_cutoff`. Si falla o está mal, corrige en Revisar; el comercio queda para la siguiente lectura.
 
-## Wallet se volvió loco (histórico)
+## Resetear mes o año (recomendado si el colocho es grande)
 
-SpendControl llegó a POST registros de agosto sin revisión, encima de Wallet que ya estaba al día. Para ordenarlo:
+Desde Apps Script se puede **partir de cero** y dejar Wallet con el **mismo saldo actual**:
 
-1. `clasp push` y ejecuta **`organizarWallet`**.
-2. Abre la hoja **WalletSubidos**. Lo anterior al corte viene propuesto como **BORRAR**; lo del corte en adelante, **CONSERVAR**. Cambia filas si hace falta. No toca lo que metiste a mano (solo notas `g:` de este script).
-3. Ejecuta **`aplicarLimpiezaWallet`**. Con `WALLET_DRY_RUN=true` solo loguea.
-4. Deja Wallet al día a mano. A partir de **2026-08-28** el ingest horario sube overrides; Gemini espera tu INCLUIR.
+1. `clasp push`.
+2. Ejecuta **`prepararResetWalletAnio`** (todo 2026 hasta hoy) o **`prepararResetWalletMes`** (solo el mes).
+3. Abre **WalletEstado**: por cuenta verás `saldo_actual`, `initial_antes` → `initial_despues` (para que el saldo no cambie al borrar).
+4. Abre **WalletSubidos**: todos los movimientos del rango vienen como `BORRAR`. Cambia a `CONSERVAR` lo que quieras salvar.
+5. Script property **`WALLET_RESET_CONFIRM=CONFIRMO`**.
+6. Ejecuta **`aplicarResetWallet`**. Borra lo marcado, hace `PATCH` de `initialBalance`, fija `WALLET_PUSH_FROM` a **mañana**.
+7. Opcional primero: `WALLET_DRY_RUN=true` para ver el plan sin escribir.
+
+Notas: cuentas con bank-sync a veces no dejan borrar por API (quedan `ERROR` en la hoja). Transfers emparejados se intentan borrar juntos. Los pagos programados / categorías no se tocan.
+
+## Limpieza solo de lo que subió SpendControl
+
+Si preferís no tocar lo manual:
+
+1. **`organizarWallet`** → **WalletSubidos** (solo notas `g:…`).
+2. **`aplicarLimpiezaWallet`**.

@@ -81,6 +81,7 @@ var SpendSheet = {
     this.ensureSheet_(ss, SpendConfig.SHEET_WALLET_SCHEDULED, SpendConfig.WALLET_SCHEDULED_HEADERS);
     this.ensureSheet_(ss, SpendConfig.SHEET_BALANCE_TODAY, SpendConfig.BALANCE_TODAY_HEADERS);
     this.ensureSheet_(ss, SpendConfig.SHEET_WALLET_UPLOADED, SpendConfig.WALLET_UPLOADED_HEADERS);
+    this.ensureSheet_(ss, SpendConfig.SHEET_WALLET_ESTADO, SpendConfig.WALLET_ESTADO_HEADERS);
     var leftover = ss.getSheetByName('Hoja 1') || ss.getSheetByName('Sheet1');
     if (leftover && ss.getSheets().length > 1) ss.deleteSheet(leftover);
   },
@@ -302,6 +303,10 @@ var SpendSheet = {
 
   writeWalletUploaded: function (ss, rows) {
     this.rewriteSheet_(ss, SpendConfig.SHEET_WALLET_UPLOADED, SpendConfig.WALLET_UPLOADED_HEADERS, rows || []);
+  },
+
+  writeWalletEstado: function (ss, rows) {
+    this.rewriteSheet_(ss, SpendConfig.SHEET_WALLET_ESTADO, SpendConfig.WALLET_ESTADO_HEADERS, rows || []);
   },
 
   recalculateBalances: function (ss) {

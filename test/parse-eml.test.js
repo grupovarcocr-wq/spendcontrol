@@ -348,6 +348,28 @@ assert(!spend.SpendWalletMap.isPushReady(gemHist), 'historico no push');
 const ignored = Object.assign({}, liveOv, { wallet_push_status: 'ignored' });
 assert(!spend.SpendWalletMap.isPushReady(ignored), 'IGNORAR no se POST');
 
+assert(spend.SpendWalletMap.accountInitialBalance({ initialBalance: 1500.5 }) === 1500.5, 'initial number');
+assert(spend.SpendWalletMap.accountInitialBalance({ initialBalance: { value: 99 } }) === 99, 'initial object');
+assert(spend.SpendWalletMap.accountReportedBalance({ balance: { value: 2500 } }) === 2500, 'reported balance');
+assert(spend.SpendWalletMap.newInitialAfterDelete(1000, -350) === 650, 'newInitial = initial + suma borrar');
+assert(spend.SpendWalletMap.newInitialAfterDelete(1000, 200) === 1200, 'newInitial income delete');
+const sumMap = spend.SpendWalletMap.sumByAccount([
+  { accountId: 'a1', amount: -100 },
+  { accountId: 'a1', amount: { value: -50 } },
+  { accountId: 'a2', amount: 20 }
+]);
+assert(sumMap.a1 === -150, 'sum a1 got ' + sumMap.a1);
+assert(sumMap.a2 === 20, 'sum a2');
+const pairs = spend.SpendWalletMap.buildTransferPairs([
+  { id: 'r1', transfer: { recordId: 'r2' } },
+  { id: 'r2', transfer: { recordId: 'r1' } },
+  { id: 'r3' }
+]);
+assert(pairs.r1 === 'r2' && pairs.r2 === 'r1', 'transfer pairs');
+assert(!pairs.r3, 'no pair for r3');
+assert(spend.SpendConfig.SHEET_WALLET_ESTADO === 'WalletEstado', 'sheet WalletEstado');
+assert(spend.SpendConfig.PROP_WALLET_RESET_CONFIRM === 'WALLET_RESET_CONFIRM', 'reset confirm prop');
+
 console.log('Passed: ' + passed + '  Failed: ' + failed);
 if (failed) {
   allTx.forEach(function (t) {
