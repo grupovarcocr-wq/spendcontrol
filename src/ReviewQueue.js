@@ -74,6 +74,35 @@ var SpendReview = {
     }
 
     for (i = 0; i < txns.length; i++) {
+      var c = txns[i];
+      if (String(c.usar_en_saldo).toUpperCase() === 'NO') continue;
+      if (c.es_interno === true || c.es_interno === 'TRUE') continue;
+      if (String(c.cat_fuente) !== 'gemini_ok') continue;
+      if (c.wallet_record_id) continue;
+      var pushSt = String(c.wallet_push_status || '').toLowerCase();
+      if (pushSt === 'ignored' || pushSt === 'ok' || pushSt === 'deleted_from_wallet') continue;
+      if (SpendWalletMap.isBeforePushFrom(c)) continue;
+      var keyConf = String(c.gmail_id || c.referencia || i) + '|confirmar_wallet';
+      if (known[keyConf]) continue;
+      known[keyConf] = true;
+      toAdd.push([
+        'PENDIENTE',
+        '',
+        '',
+        '',
+        'confirmar_wallet',
+        'Gemini categorio; no se sube a Wallet hasta INCLUIR',
+        c.monto || '',
+        c.categoria || '',
+        c.fecha || '',
+        c.from || '',
+        c.descripcion || c.subject || '',
+        c.gmail_id || '',
+        [c.banco, c.tipo, c.contraparte, c.descripcion, c.cat_fuente, c.cat_log].join(' | ')
+      ]);
+    }
+
+    for (i = 0; i < txns.length; i++) {
       var d = txns[i];
       if (String(d.usar_en_saldo).toUpperCase() !== 'NO') continue;
       if (d.es_interno === true || d.es_interno === 'TRUE') continue;
@@ -135,6 +164,7 @@ var SpendReview = {
         '</b> filas en <b>Revisar</b>.</p>' +
         '<p><b>sin_parsear_sospechoso</b>: el parser no lo metio, pero parece un movimiento (monto/SINPE). No es un duplicado automatico.</p>' +
         '<p><b>sin_categorizar</b>: si esta en Transacciones; falta categoria.</p>' +
+        '<p><b>confirmar_wallet</b>: Gemini ya eligio categoria, pero no se sube hasta que pongas INCLUIR (o cambies tu_categoria).</p>' +
         '<p><b>dup_sin_par</b>: quedo con usar_en_saldo=NO y no encontre otra pata con la misma referencia. Conviene mirarlo.</p>' +
         '<p>En la hoja pon <code>tu_decision</code>: INCLUIR, IGNORAR o ES_DUPLICADO. ' +
         'Si aplica, <code>tu_categoria</code> y <code>tu_labels</code> (nombres o IDs de Wallet). Luego ejecuta <b>aplicarRevisiones</b>.</p>' +
