@@ -1,0 +1,4 @@
+{
+  "name": "SpendControl",
+  "install": "npm ci"
+}
