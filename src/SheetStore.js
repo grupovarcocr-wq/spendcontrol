@@ -80,6 +80,7 @@ var SpendSheet = {
     this.ensureSheet_(ss, SpendConfig.SHEET_WALLET_LABELS, SpendConfig.WALLET_LABEL_HEADERS);
     this.ensureSheet_(ss, SpendConfig.SHEET_WALLET_SCHEDULED, SpendConfig.WALLET_SCHEDULED_HEADERS);
     this.ensureSheet_(ss, SpendConfig.SHEET_BALANCE_TODAY, SpendConfig.BALANCE_TODAY_HEADERS);
+    this.ensureSheet_(ss, SpendConfig.SHEET_WALLET_UPLOADED, SpendConfig.WALLET_UPLOADED_HEADERS);
     var leftover = ss.getSheetByName('Hoja 1') || ss.getSheetByName('Sheet1');
     if (leftover && ss.getSheets().length > 1) ss.deleteSheet(leftover);
   },
@@ -297,6 +298,10 @@ var SpendSheet = {
       ];
     });
     this.rewriteSheet_(ss, SpendConfig.SHEET_BALANCE_TODAY, SpendConfig.BALANCE_TODAY_HEADERS, rows);
+  },
+
+  writeWalletUploaded: function (ss, rows) {
+    this.rewriteSheet_(ss, SpendConfig.SHEET_WALLET_UPLOADED, SpendConfig.WALLET_UPLOADED_HEADERS, rows || []);
   },
 
   recalculateBalances: function (ss) {

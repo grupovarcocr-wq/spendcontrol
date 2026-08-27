@@ -22,10 +22,13 @@ var SpendConfig = {
   SHEET_WALLET_LABELS: 'WalletLabels',
   SHEET_WALLET_SCHEDULED: 'WalletProgramados',
   SHEET_BALANCE_TODAY: 'BalanceHoy',
+  SHEET_WALLET_UPLOADED: 'WalletSubidos',
   PROP_SPREADSHEET_ID: 'SPREADSHEET_ID',
   PROP_GEMINI_KEY: 'GEMINI_API_KEY',
   PROP_WALLET_TOKEN: 'WALLET_API_TOKEN',
   PROP_WALLET_DRY_RUN: 'WALLET_DRY_RUN',
+  PROP_WALLET_PUSH_FROM: 'WALLET_PUSH_FROM',
+  WALLET_PUSH_FROM: '2026-08-28',
   WALLET_BASE: 'https://rest.budgetbakers.com/wallet',
   GEMINI_MODEL: 'gemini-2.5-flash',
 
@@ -116,6 +119,23 @@ var SpendConfig = {
     'id',
     'uso'
   ],
+  WALLET_UPLOADED_HEADERS: [
+    'estado',
+    'tu_decision',
+    'sugerencia',
+    'id',
+    'recordDate',
+    'amount',
+    'accountId',
+    'accountName',
+    'categoryId',
+    'categoryName',
+    'counterParty',
+    'note',
+    'source',
+    'gmail_hint',
+    'en_transacciones'
+  ],
 
   DEFAULT_ACCOUNTS: [
     ['BAC', '7393', 'BAC colones', 0, 'CRC', 0],
@@ -167,11 +187,13 @@ var SpendConfig = {
     ['Wallet es la fuente de verdad de cuentas, categorias, labels y pagos programados.'],
     ['Lee WalletCuentas (estado/saldos) y WalletProgramados (que debes pagar pronto). Eso SI alimenta el chat.'],
     ['NO leas BalanceHoy como gastos del periodo: son movimientos de HOY para balancear cuentas (incluye lo que metiste a mano en Wallet).'],
-    ['Gmail + Apps Script sube a Wallet lo parseado con alta confianza. Lo dudoso queda en Revisar.'],
+    ['Wallet empieza el 2026-08-28 (WALLET_PUSH_FROM). Nada anterior se POST a Wallet: ya estaba al dia a mano.'],
+    ['Comercios aprendidos (override) desde esa fecha SI se suben. Gemini queda en Revisar como confirmar_wallet hasta INCLUIR.'],
     ['En Revisar: tu_decision INCLUIR / IGNORAR / ES_DUPLICADO. tu_categoria y tu_labels = nombres o IDs de Wallet.'],
     ['Tras corregir, ejecutar aplicarRevisiones: empuja a Wallet y aprende el comercio para la siguiente lectura.'],
-    ['Columnas cat_fuente / labels_fuente / cat_log: gemini_ok, gemini_fail, override, skipped_transfer.'],
-    ['Script properties: WALLET_API_TOKEN, GEMINI_API_KEY. WALLET_DRY_RUN=true para probar sin POST.'],
-    ['Funciones: setupTrigger, ingestGmail, backfillMonth, syncWalletCatalog, syncWalletMirror, walletDryRun, pushPendientesWallet, backfillWallet, aplicarRevisiones.']
+    ['Si SpendControl ya subio basura: organizarWallet llena WalletSubidos. Revisa BORRAR/CONSERVAR y ejecuta aplicarLimpiezaWallet.'],
+    ['Columnas cat_fuente / labels_fuente / cat_log: gemini_ok, gemini_fail, override, skipped_transfer, skipped_before_cutoff.'],
+    ['Script properties: WALLET_API_TOKEN, GEMINI_API_KEY, WALLET_PUSH_FROM. WALLET_DRY_RUN=true para probar sin POST/DELETE.'],
+    ['Funciones: setupTrigger, ingestGmail, organizarWallet, aplicarLimpiezaWallet, cerrarHistoricoWallet, syncWalletCatalog, syncWalletMirror, aplicarRevisiones.']
   ]
 };

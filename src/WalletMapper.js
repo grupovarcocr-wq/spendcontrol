@@ -147,6 +147,13 @@ var SpendWalletMap = {
       }
     }
 
+    if (this.isBeforePushFrom(txn)) {
+      txn.categoria = txn.categoria || 'sin_categorizar';
+      txn.cat_fuente = 'skipped_before_cutoff';
+      txn.cat_log = 'anterior a ' + this.pushFromDate() + '; no Gemini ni POST a Wallet';
+      return txn;
+    }
+
     if (typeof geminiFn === 'function') {
       var ai = geminiFn(txn, catalog);
       if (ai && ai.categoryId) {
@@ -177,6 +184,8 @@ var SpendWalletMap = {
     for (i = 0; i < txns.length; i++) {
       var txn = txns[i];
       if (txn.wallet_record_id) continue;
+      var st = String(txn.wallet_push_status || '').toLowerCase();
+      if (st === 'ignored' || st === 'skipped_before_cutoff' || st === 'deleted_from_wallet') continue;
       if (
         txn.cat_fuente === 'gemini_ok' ||
         txn.cat_fuente === 'override' ||
@@ -227,13 +236,61 @@ var SpendWalletMap = {
     return rec;
   },
 
+  pushFromDate: function () {
+    if (typeof PropertiesService !== 'undefined') {
+      try {
+        var p = PropertiesService.getScriptProperties().getProperty(SpendConfig.PROP_WALLET_PUSH_FROM);
+        if (p && String(p).trim()) return String(p).trim().slice(0, 10);
+      } catch (e) {
+        /* default */
+      }
+    }
+    return SpendConfig.WALLET_PUSH_FROM;
+  },
+
+  isBeforePushFrom: function (txn) {
+    var day = SpendUtil.fechaDay(txn && txn.fecha);
+    if (!day) return true;
+    return day < this.pushFromDate();
+  },
+
+  isSpendControlNote: function (note) {
+    return /(?:^|[\s|])g:[A-Za-z0-9_-]{6,}/.test(String(note || ''));
+  },
+
+  gmailHintFromNote: function (note) {
+    var m = String(note || '').match(/\bg:([A-Za-z0-9_-]{6,12})\b/);
+    return m ? m[1] : '';
+  },
+
+  recordAmountValue: function (rec) {
+    if (!rec) return '';
+    var a = rec.amount;
+    if (a == null || a === '') return '';
+    if (typeof a === 'number') return a;
+    if (typeof a === 'object' && a.value != null) return a.value;
+    return a;
+  },
+
+  recordDay: function (rec) {
+    var raw = rec && (rec.recordDate || rec.fecha || '');
+    var s = String(raw);
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+    return SpendUtil.fechaDay(raw);
+  },
+
   isPushReady: function (txn) {
+    if (this.isBeforePushFrom(txn)) return false;
+    var st = String(txn.wallet_push_status || '').toLowerCase();
+    if (st === 'ignored' || st === 'skipped_before_cutoff' || st === 'deleted_from_wallet') return false;
     if (String(txn.usar_en_saldo).toUpperCase() === 'NO' && !txn.es_interno) return false;
     if (txn.wallet_record_id) return false;
     if (txn.es_interno && txn.pata === 'envio') return false;
     if (!txn.wallet_account_id) return false;
     if (!txn.es_interno && !txn.wallet_category_id) return false;
     if (!txn.es_interno && txn.cat_fuente === 'gemini_fail') return false;
+    if (!txn.es_interno && txn.cat_fuente === 'gemini_ok') return false;
+    if (!txn.es_interno && txn.cat_fuente === 'skipped_before_cutoff') return false;
     return true;
   },
 

@@ -49,6 +49,10 @@ function approx(n, expected) {
   return Math.abs(Number(n) - expected) < 0.01;
 }
 
+var allTx = [];
+if (!fs.existsSync(examplesDir)) {
+  console.warn('SKIP eml fixtures: falta carpeta Mail examples/');
+} else {
 const daviSinpe = parseFile('DAVIbank le informa - Sinpe');
 assert(daviSinpe.txn, 'DAVI SINPE parsed');
 assert(daviSinpe.txn && daviSinpe.txn.banco === 'DAVI', 'DAVI SINPE bank');
@@ -145,7 +149,7 @@ assert(popDup.txn && approx(popDup.txn.monto, 18320), 'Popular aviso 18320');
 assert(popDup.txn && popDup.txn.cuenta_mascara === '3574', 'Popular 3574');
 assert(popDup.txn && popDup.txn.referencia === popSinpe.txn.referencia, 'Popular same ref');
 
-const allTx = [
+allTx = [
   daviSinpe.txn,
   daviCredito.txn,
   daviEnvio.txn,
@@ -218,6 +222,7 @@ const dupNo = daviDup.filter(function (t) {
   return t.usar_en_saldo === 'NO';
 });
 assert(dupNo.length === 1, 'DAVI 2500 credit vs SINPE de-duplicated');
+} // Mail examples
 
 assert(spend.SpendParserGeneric.looksTransactional('Ha recibido 2,500.00 Colones de SINPE'), 'generic detects SINPE amount');
 assert(!spend.SpendParserGeneric.looksTransactional('Aviso legal confidencial de Davibank'), 'generic ignores legal blurb');
@@ -275,6 +280,73 @@ ovTxn.monto = 1000;
 spend.SpendWalletMap.enrichOne(ovTxn, catalog, [['kerguss', 'alimentacion', 'cat-food', 'lab-card']], null);
 assert(ovTxn.cat_fuente === 'override', 'kerguss override fuente');
 assert(ovTxn.wallet_category_id === 'cat-food', 'kerguss category id');
+
+assert(spend.SpendConfig.WALLET_PUSH_FROM === '2026-08-28', 'default corte manana 2026-08-28');
+assert(spend.SpendWalletMap.pushFromDate() === '2026-08-28', 'pushFromDate default');
+assert(spend.SpendWalletMap.isSpendControlNote('BAC | pago | ref ABC | ****7393 | g:msg123xyzab'), 'note fingerprint');
+assert(!spend.SpendWalletMap.isSpendControlNote('Pago ICE factura agosto'), 'manual note is not ours');
+assert(spend.SpendWalletMap.gmailHintFromNote(rec.note) === 'msg123', 'gmail hint from note got ' + spend.SpendWalletMap.gmailHintFromNote(rec.note));
+assert(spend.SpendWalletMap.recordAmountValue({ amount: { value: -12, currencyCode: 'CRC' } }) === -12, 'amount object');
+assert(spend.SpendWalletMap.recordDay({ recordDate: '2026-08-20T10:00:00-06:00' }) === '2026-08-20', 'recordDay iso');
+
+const histReady = Object.assign({}, fakeTxn, {
+  fecha: '2026-08-20 10:00:00',
+  wallet_account_id: 'acc-bac',
+  wallet_category_id: 'cat-food',
+  cat_fuente: 'override'
+});
+assert(!spend.SpendWalletMap.isPushReady(histReady), 'historico override no se POST');
+assert(spend.SpendWalletMap.isBeforePushFrom(histReady), '20 ago es antes del corte');
+
+const liveOv = spend.SpendUtil.emptyTxn();
+liveOv.banco = 'BAC';
+liveOv.cuenta_mascara = '7393';
+liveOv.monto = 1000;
+liveOv.direccion = 'sale';
+liveOv.tipo = 'pago';
+liveOv.descripcion = 'KERGUSS MINIMARKET';
+liveOv.contraparte = 'KERGUSS MINIMARKET';
+liveOv.fecha = '2026-08-28 09:00:00';
+liveOv.gmail_id = 'liveov1';
+spend.SpendWalletMap.enrichOne(liveOv, catalog, [['kerguss', 'alimentacion', 'cat-food', 'lab-card']], null);
+assert(liveOv.cat_fuente === 'override', 'live kerguss override');
+assert(spend.SpendWalletMap.isPushReady(liveOv), 'override desde el corte SI se POST');
+
+const gemLive = spend.SpendUtil.emptyTxn();
+gemLive.banco = 'BAC';
+gemLive.cuenta_mascara = '7393';
+gemLive.monto = 500;
+gemLive.direccion = 'sale';
+gemLive.fecha = '2026-08-28 11:00:00';
+gemLive.descripcion = 'comercio nuevo xyz';
+gemLive.gmail_id = 'gemlive1';
+var geminiCalled = false;
+spend.SpendWalletMap.enrichOne(gemLive, catalog, [], function () {
+  geminiCalled = true;
+  return { categoryId: 'cat-food', categoryName: 'Food & Drinks', labelIds: [], log: 'gemini_ok' };
+});
+assert(geminiCalled, 'gemini corre desde el corte');
+assert(gemLive.cat_fuente === 'gemini_ok', 'gemini_ok fuente');
+assert(!spend.SpendWalletMap.isPushReady(gemLive), 'gemini_ok espera confirmar_wallet');
+
+const gemHist = spend.SpendUtil.emptyTxn();
+gemHist.banco = 'BAC';
+gemHist.cuenta_mascara = '7393';
+gemHist.monto = 500;
+gemHist.direccion = 'sale';
+gemHist.fecha = '2026-08-10 11:00:00';
+gemHist.descripcion = 'comercio viejo xyz';
+var geminiHistCalled = false;
+spend.SpendWalletMap.enrichOne(gemHist, catalog, [], function () {
+  geminiHistCalled = true;
+  return { categoryId: 'cat-food', categoryName: 'Food & Drinks', labelIds: [], log: 'gemini_ok' };
+});
+assert(!geminiHistCalled, 'no Gemini en historico');
+assert(gemHist.cat_fuente === 'skipped_before_cutoff', 'historico skipped_before_cutoff');
+assert(!spend.SpendWalletMap.isPushReady(gemHist), 'historico no push');
+
+const ignored = Object.assign({}, liveOv, { wallet_push_status: 'ignored' });
+assert(!spend.SpendWalletMap.isPushReady(ignored), 'IGNORAR no se POST');
 
 console.log('Passed: ' + passed + '  Failed: ' + failed);
 if (failed) {

@@ -44,7 +44,7 @@ var SpendWallet = {
     } catch (e) {
       json = { raw: text };
     }
-    if (code >= 300) {
+    if (code >= 300 && code !== 207) {
       throw new Error('Wallet ' + method + ' ' + path + ' HTTP ' + code + ': ' + String(text).slice(0, 400));
     }
     return json;
@@ -146,5 +146,35 @@ var SpendWallet = {
       posted += chunk.length;
     }
     return { dryRun: false, posted: posted, results: results };
+  },
+
+  deleteRecords: function (ids) {
+    var list = (ids || []).map(function (id) { return String(id || '').trim(); }).filter(Boolean);
+    if (!list.length) return { dryRun: false, deleted: 0, results: [] };
+    if (this.isDryRun()) {
+      Logger.log('[Wallet DRY-RUN] DELETE /v1/api/records x' + list.length + ' ' + JSON.stringify(list).slice(0, 500));
+      return {
+        dryRun: true,
+        deleted: 0,
+        results: list.map(function (id) { return { success: false, dryRun: true, id: id }; })
+      };
+    }
+    var i;
+    var deleted = 0;
+    var results = [];
+    for (i = 0; i < list.length; i += 10) {
+      var chunk = list.slice(i, i + 10);
+      var json = this.request_('delete', '/v1/api/records', { ids: chunk });
+      var part = [];
+      if (json && Array.isArray(json.results)) part = json.results;
+      else part = chunk.map(function (id) { return { success: true, id: id, raw: json }; });
+      results = results.concat(part);
+      var s;
+      for (s = 0; s < part.length; s++) {
+        if (part[s] && part[s].success !== false && !part[s].error) deleted += 1;
+      }
+      if (i + 10 < list.length) Utilities.sleep(400);
+    }
+    return { dryRun: false, deleted: deleted, results: results };
   }
 };
